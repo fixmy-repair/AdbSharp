@@ -84,10 +84,13 @@ public sealed class MacUsbInterfaceTests
         try
         {
             Marshal.WriteIntPtr(table, 0, IntPtr.Zero);
-            Marshal.WriteIntPtr(
-                table,
-                IntPtr.Size,
-                (IntPtr)(delegate* unmanaged<IntPtr, MacCfUuidBytes, IntPtr*, int>)&QueryInterfaceStub);
+            unsafe
+            {
+                Marshal.WriteIntPtr(
+                    table,
+                    IntPtr.Size,
+                    (IntPtr)(delegate* unmanaged<IntPtr, MacCfUuidBytes, IntPtr*, int>)&QueryInterfaceStub);
+            }
             Marshal.WriteIntPtr(instance, table);
 
             var status = MacUsbInterface.QueryInterface(instance, default, out var result);
