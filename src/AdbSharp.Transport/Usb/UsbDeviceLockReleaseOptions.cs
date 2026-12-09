@@ -26,6 +26,12 @@ public sealed class UsbDeviceLockReleaseOptions
     public int AdbServerPort { get; set; } = 5037;
 
     /// <summary>
+    /// Gets or sets a verifier that proves the connected ADB TCP peer belongs to the
+    /// selected process identity. When null, graceful release fails closed.
+    /// </summary>
+    public IUsbDeviceLockAdbServerIdentityVerifier? AdbServerIdentityVerifier { get; set; }
+
+    /// <summary>
     /// Gets or sets the timeout used when contacting the local ADB server.
     /// </summary>
     public TimeSpan AdbServerTimeout { get; set; } = TimeSpan.FromSeconds(2);

@@ -23,7 +23,8 @@ public sealed class MacUsbDeviceLockOwnerResolverTests
         Assert.Equal(UsbDeviceLockOwnerResolutionStatus.Resolved, resolution.Status);
         Assert.Equal(3, resolution.Owners.Count);
         Assert.Contains(resolution.Owners, static owner =>
-            owner.Kind == UsbDeviceLockOwnerKind.AdbServer && owner.Confidence == UsbDeviceLockOwnerConfidence.High);
+            owner.Kind == UsbDeviceLockOwnerKind.AdbServer && owner.Confidence == UsbDeviceLockOwnerConfidence.High
+                && !owner.SupportsGracefulAdbRelease);
         Assert.Contains(resolution.Owners, static owner =>
             owner.Kind == UsbDeviceLockOwnerKind.Scrcpy && owner.Confidence == UsbDeviceLockOwnerConfidence.Medium);
         Assert.Contains(resolution.Owners, static owner =>

@@ -123,7 +123,8 @@ internal sealed class WindowsUsbLockOwnerNativeAdapter : IWindowsUsbLockOwnerNat
                             processName,
                             executablePath,
                             objectName,
-                            confidence));
+                            confidence,
+                            GetProcessStartTimeUtc(processHandle)));
                     }
                 }
                 finally
@@ -138,6 +139,15 @@ internal sealed class WindowsUsbLockOwnerNativeAdapter : IWindowsUsbLockOwnerNat
         }
 
         return new WindowsUsbLockOwnerSnapshot(owners, isPartial, isPartial ? "Some process handles could not be inspected." : null);
+    }
+
+    private static DateTimeOffset? GetProcessStartTimeUtc(IntPtr processHandle)
+    {
+        return WindowsUsbLockOwnerNative.GetProcessTimes(
+            processHandle, out var creation, out _, out _, out _)
+            && creation > 0
+            ? DateTimeOffset.FromFileTime(creation)
+            : null;
     }
 
     private static IntPtr QuerySystemHandles()

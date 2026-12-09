@@ -18,7 +18,19 @@ public sealed record UsbDeviceLockOwner(
     string? Evidence)
 {
     /// <summary>
-    /// Gets a value indicating whether this owner can be released through the ADB server protocol.
+    /// Gets the UTC process creation time observed during resolution. A null value means that
+    /// the process identity could not be captured and release must fail closed.
     /// </summary>
-    public bool SupportsGracefulAdbRelease => Kind == UsbDeviceLockOwnerKind.AdbServer;
+    public DateTimeOffset? ProcessStartTimeUtc { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether the owner has sufficient evidence to be considered
+    /// for verified graceful ADB release. Endpoint identity must still be verified separately.
+    /// </summary>
+    public bool SupportsGracefulAdbRelease =>
+        Kind == UsbDeviceLockOwnerKind.AdbServer
+        && Confidence == UsbDeviceLockOwnerConfidence.Exact
+        && ProcessId > 0
+        && ProcessStartTimeUtc.HasValue
+        && !string.IsNullOrWhiteSpace(ExecutablePath);
 }

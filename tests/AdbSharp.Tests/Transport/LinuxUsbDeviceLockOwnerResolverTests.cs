@@ -17,6 +17,7 @@ public sealed class LinuxUsbDeviceLockOwnerResolverTests
         fileSystem.LinkTargets["/proc/200/fd/9"] = "/dev/bus/usb/001/002";
         fileSystem.ProcessNames[200] = "adb";
         fileSystem.ExecutablePaths[200] = "/usr/bin/adb";
+        fileSystem.StartTimes[200] = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
         var resolver = new LinuxUsbDeviceLockOwnerResolver(fileSystem, requireLinux: false);
 
         var resolution = await resolver.ResolveAsync(descriptor);
@@ -27,6 +28,8 @@ public sealed class LinuxUsbDeviceLockOwnerResolverTests
         Assert.Equal(UsbDeviceLockOwnerKind.AdbServer, owner.Kind);
         Assert.Equal(UsbDeviceLockOwnerConfidence.Exact, owner.Confidence);
         Assert.Equal("/dev/bus/usb/001/002", resolution.DevicePath);
+        Assert.True(owner.SupportsGracefulAdbRelease);
+        Assert.Equal(fileSystem.StartTimes[200], owner.ProcessStartTimeUtc);
     }
 
     [Fact]
@@ -59,6 +62,28 @@ public sealed class LinuxUsbDeviceLockOwnerResolverTests
         var resolution = await resolver.ResolveAsync(descriptor);
 
         Assert.Equal(UsbDeviceLockOwnerResolutionStatus.Unsupported, resolution.Status);
+    }
+
+
+    [Fact]
+    public async Task ResolveAsync_drops_match_if_pid_changes_during_scan()
+    {
+        var descriptor = CreateDescriptor();
+        var fileSystem = new FakeLinuxProcFileSystem();
+        fileSystem.ProcessIds.Add(202);
+        fileSystem.FileDescriptors[202] = ["/proc/202/fd/8"];
+        fileSystem.LinkTargets["/proc/202/fd/8"] = "/dev/bus/usb/001/002";
+        fileSystem.ProcessNames[202] = "adb";
+        fileSystem.ExecutablePaths[202] = "/usr/bin/adb";
+        var started = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        fileSystem.StartTimeScripts[202] = new Queue<DateTimeOffset?>(
+            [started, started.AddSeconds(1)]);
+
+        var resolution = await new LinuxUsbDeviceLockOwnerResolver(
+            fileSystem, requireLinux: false).ResolveAsync(descriptor);
+
+        Assert.Empty(resolution.Owners);
+        Assert.Equal(UsbDeviceLockOwnerResolutionStatus.Partial, resolution.Status);
     }
 
     private static UsbDeviceDescriptor CreateDescriptor()
@@ -95,6 +120,10 @@ public sealed class LinuxUsbDeviceLockOwnerResolverTests
 
         public Dictionary<int, string> ExecutablePaths { get; } = [];
 
+        public Dictionary<int, DateTimeOffset?> StartTimes { get; } = [];
+
+        public Dictionary<int, Queue<DateTimeOffset?>> StartTimeScripts { get; } = [];
+
         public bool DirectoryExists(string path)
         {
             return path == "/proc" && HasProc;
@@ -128,6 +157,16 @@ public sealed class LinuxUsbDeviceLockOwnerResolverTests
         public string? ReadExecutablePath(int processId)
         {
             return ExecutablePaths.GetValueOrDefault(processId);
+        }
+
+        public DateTimeOffset? ReadProcessStartTimeUtc(int processId)
+        {
+            if (StartTimeScripts.TryGetValue(processId, out var script) && script.Count > 0)
+            {
+                return script.Dequeue();
+            }
+
+            return StartTimes.GetValueOrDefault(processId);
         }
     }
 }

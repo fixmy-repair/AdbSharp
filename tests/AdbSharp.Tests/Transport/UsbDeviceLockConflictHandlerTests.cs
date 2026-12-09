@@ -73,6 +73,103 @@ public sealed class UsbDeviceLockConflictHandlerTests
         Assert.Equal(2, factory.OpenCount);
     }
 
+
+    [Fact]
+    public async Task OpenAsync_does_not_auto_release_best_effort_adb_match()
+    {
+        var descriptor = CreateDescriptor();
+        var factory = new ScriptedOpenFactory(descriptor);
+        factory.EnqueueFailure(new UsbTransportException(UsbTransportError.Busy, "locked"));
+        var resolution = CreateResolution(descriptor) with
+        {
+            Owners = [CreateResolution(descriptor).Owners[0] with
+            {
+                Confidence = UsbDeviceLockOwnerConfidence.High
+            }]
+        };
+        var releaser = new RecordingReleaser(success: true);
+
+        var exception = await Assert.ThrowsAsync<UsbDeviceLockConflictException>(async () =>
+            await UsbDeviceLockConflictHandler.OpenAsync(factory, descriptor, new UsbDeviceLockConflictOptions
+            {
+                ResolveOwners = true,
+                ReleaseAdbServer = true,
+                OwnerResolver = new StaticResolver(resolution),
+                OwnerReleaser = releaser
+            }));
+
+        Assert.Empty(exception.ReleaseResults);
+        Assert.Equal(0, releaser.ReleaseCount);
+        Assert.Equal(1, factory.OpenCount);
+    }
+
+    [Fact]
+    public async Task OpenAsync_does_not_auto_release_exact_match_without_stable_identity()
+    {
+        var descriptor = CreateDescriptor();
+        var factory = new ScriptedOpenFactory(descriptor);
+        factory.EnqueueFailure(new UsbTransportException(UsbTransportError.Busy, "locked"));
+        var previous = CreateResolution(descriptor);
+        var resolution = previous with
+        {
+            Owners = [previous.Owners[0] with { ProcessStartTimeUtc = null }]
+        };
+        var releaser = new RecordingReleaser(success: true);
+
+        var exception = await Assert.ThrowsAsync<UsbDeviceLockConflictException>(async () =>
+            await UsbDeviceLockConflictHandler.OpenAsync(factory, descriptor, new UsbDeviceLockConflictOptions
+            {
+                ResolveOwners = true,
+                ReleaseAdbServer = true,
+                OwnerResolver = new StaticResolver(resolution),
+                OwnerReleaser = releaser
+            }));
+
+        Assert.Empty(exception.ReleaseResults);
+        Assert.Equal(0, releaser.ReleaseCount);
+        Assert.Equal(1, factory.OpenCount);
+    }
+
+    [Fact]
+    public async Task OpenAsync_passes_server_verifier_but_strips_process_termination_permission()
+    {
+        var descriptor = CreateDescriptor();
+        var factory = new ScriptedOpenFactory(descriptor);
+        factory.EnqueueFailure(new UsbTransportException(UsbTransportError.Busy, "locked"));
+        var releaser = new RecordingReleaser(success: false);
+        var verifier = new AlwaysFalseVerifier();
+
+        await Assert.ThrowsAsync<UsbDeviceLockConflictException>(async () =>
+            await UsbDeviceLockConflictHandler.OpenAsync(factory, descriptor, new UsbDeviceLockConflictOptions
+            {
+                ResolveOwners = true,
+                ReleaseAdbServer = true,
+                OwnerResolver = new StaticResolver(CreateResolution(descriptor)),
+                OwnerReleaser = releaser,
+                ReleaseOptions = new UsbDeviceLockReleaseOptions
+                {
+                    AllowProcessTermination = true,
+                    AdbServerIdentityVerifier = verifier
+                }
+            }));
+
+        Assert.NotNull(releaser.LastOptions);
+        Assert.False(releaser.LastOptions.AllowProcessTermination);
+        Assert.Same(verifier, releaser.LastOptions.AdbServerIdentityVerifier);
+    }
+
+    private sealed class AlwaysFalseVerifier : IUsbDeviceLockAdbServerIdentityVerifier
+    {
+        public ValueTask<bool> IsSameServerAsync(
+            UsbDeviceLockOwner owner,
+            System.Net.IPEndPoint localEndPoint,
+            System.Net.IPEndPoint remoteEndPoint,
+            CancellationToken cancellationToken = default)
+        {
+            return ValueTask.FromResult(false);
+        }
+    }
+
     private static UsbDeviceDescriptor CreateDescriptor()
     {
         return new UsbDeviceDescriptor(
@@ -93,7 +190,10 @@ public sealed class UsbDeviceLockConflictHandlerTests
         return new UsbDeviceLockOwnerResolution(
             descriptor,
             UsbDeviceLockOwnerResolutionStatus.Resolved,
-            [new UsbDeviceLockOwner(42, "adb", "/usr/bin/adb", UsbDeviceLockOwnerKind.AdbServer, UsbDeviceLockOwnerConfidence.Exact, "test")],
+            [new UsbDeviceLockOwner(42, "adb", "/usr/bin/adb", UsbDeviceLockOwnerKind.AdbServer, UsbDeviceLockOwnerConfidence.Exact, "test")
+            {
+                ProcessStartTimeUtc = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero)
+            }],
             "/dev/bus/usb/001/002",
             null);
     }

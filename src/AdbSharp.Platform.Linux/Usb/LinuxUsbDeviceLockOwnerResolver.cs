@@ -81,6 +81,7 @@ public sealed class LinuxUsbDeviceLockOwnerResolver : IUsbDeviceLockOwnerResolve
             foreach (var processId in fileSystem.EnumerateProcessIds())
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                var startBefore = fileSystem.ReadProcessStartTimeUtc(processId);
                 var matched = false;
                 try
                 {
@@ -111,13 +112,25 @@ public sealed class LinuxUsbDeviceLockOwnerResolver : IUsbDeviceLockOwnerResolve
 
                 var processName = fileSystem.ReadProcessName(processId);
                 var executablePath = fileSystem.ReadExecutablePath(processId);
+                var startAfter = fileSystem.ReadProcessStartTimeUtc(processId);
+                if (startBefore != startAfter)
+                {
+                    // The PID may have been recycled during /proc enumeration.
+                    // Do not associate another process with the original device fd.
+                    partial = true;
+                    continue;
+                }
+
                 owners.Add(new UsbDeviceLockOwner(
                     processId,
                     processName,
                     executablePath,
                     ClassifyProcess(processName, executablePath),
                     UsbDeviceLockOwnerConfidence.Exact,
-                    deviceNode));
+                    deviceNode)
+                {
+                    ProcessStartTimeUtc = startAfter
+                });
             }
 
             var status = owners.Count > 0

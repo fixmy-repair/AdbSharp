@@ -13,7 +13,8 @@ public sealed class WindowsUsbDeviceLockOwnerResolverTests
         const string devicePath = @"\\?\usb#vid_18d1&pid_4ee7#serial#{f72fe0d4-cbcb-407d-8814-9ed673d0dd6b}";
         var descriptor = CreateDescriptor(new WindowsUsbTransportId(devicePath).Encode());
         var native = new FakeWindowsLockOwnerNativeAdapter(new WindowsUsbLockOwnerSnapshot(
-            [new WindowsUsbLockOwnerCandidate(100, "adb", @"C:\Android\platform-tools\adb", devicePath, UsbDeviceLockOwnerConfidence.Exact)],
+            [new WindowsUsbLockOwnerCandidate(100, "adb", @"C:\Android\platform-tools\adb", devicePath,
+                UsbDeviceLockOwnerConfidence.Exact, new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero))],
             IsPartial: false,
             null));
         var resolver = new WindowsUsbDeviceLockOwnerResolver(native, requireWindows: false);
@@ -25,6 +26,8 @@ public sealed class WindowsUsbDeviceLockOwnerResolverTests
         Assert.Equal(100, owner.ProcessId);
         Assert.Equal(UsbDeviceLockOwnerKind.AdbServer, owner.Kind);
         Assert.Equal(UsbDeviceLockOwnerConfidence.Exact, owner.Confidence);
+        Assert.True(owner.SupportsGracefulAdbRelease);
+        Assert.NotNull(owner.ProcessStartTimeUtc);
         Assert.Equal(devicePath, resolution.DevicePath);
     }
 
