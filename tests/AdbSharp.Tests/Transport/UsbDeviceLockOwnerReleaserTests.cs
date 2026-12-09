@@ -292,6 +292,71 @@ public sealed class UsbDeviceLockOwnerReleaserTests
         Assert.Equal(0, runtime.KillCount);
     }
 
+
+    [Fact]
+    public async Task ReleaseAsync_aborts_if_process_identity_changes_while_verifying_listener()
+    {
+        var stream = new FakeDuplexStream("OKAY"u8.ToArray());
+        var runtime = new FakeRuntime(stream);
+        var verifier = new FakeVerifier(
+            verified: true, beforeReturn: () => runtime.ProcessStartTimeUtc = StartTime.AddSeconds(2));
+
+        var result = await new UsbDeviceLockOwnerReleaser(runtime).ReleaseAsync(
+            CreateOwner(), Options(verifier));
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("changed", result.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(stream.WrittenRequest);
+        Assert.Equal(0, runtime.KillCount);
+    }
+
+    [Fact]
+    public async Task ReleaseAsync_serializes_two_overlapping_explicit_terminations()
+    {
+        var runtime = new FakeRuntime(new FakeDuplexStream([]))
+        {
+            HoldWaitForExit = true
+        };
+        var releaser = new UsbDeviceLockOwnerReleaser(runtime);
+        var owner = CreateOwner();
+        var options = new UsbDeviceLockReleaseOptions
+        {
+            AllowGracefulAdbServerKill = false,
+            AllowProcessTermination = true
+        };
+
+        var first = releaser.ReleaseAsync(owner, options).AsTask();
+        await runtime.KillStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var second = releaser.ReleaseAsync(owner, options).AsTask();
+        runtime.AllowWaitForExit.TrySetResult(true);
+
+        var results = await Task.WhenAll(first, second);
+
+        Assert.All(results, static result => Assert.True(result.Succeeded));
+        Assert.Equal(1, runtime.KillCount);
+        Assert.Equal(1, runtime.OpenCount);
+    }
+
+    [Fact]
+    public async Task ReleaseAsync_cancelled_waiter_does_not_interrupt_active_release()
+    {
+        var stream = new FakeDuplexStream("OKAY"u8.ToArray(), holdReads: true);
+        var runtime = new FakeRuntime(stream);
+        var releaser = new UsbDeviceLockOwnerReleaser(runtime);
+        var owner = CreateOwner();
+        var options = Options(new FakeVerifier(verified: true));
+        var first = releaser.ReleaseAsync(owner, options).AsTask();
+        await stream.ReadStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        using var source = new CancellationTokenSource();
+        var second = releaser.ReleaseAsync(owner, options, source.Token).AsTask();
+
+        source.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => second);
+        stream.ReleaseReads();
+        Assert.True((await first).Succeeded);
+        Assert.Equal(1, runtime.ConnectCount);
+    }
+
     private static UsbDeviceLockOwner CreateOwner(
         UsbDeviceLockOwnerKind kind = UsbDeviceLockOwnerKind.AdbServer,
         UsbDeviceLockOwnerConfidence confidence = UsbDeviceLockOwnerConfidence.Exact)
@@ -308,7 +373,7 @@ public sealed class UsbDeviceLockOwnerReleaserTests
         AdbServerTimeout = TimeSpan.FromSeconds(5)
     };
 
-    private sealed class FakeVerifier(bool verified) : IUsbDeviceLockAdbServerIdentityVerifier
+    private sealed class FakeVerifier(bool verified, Action? beforeReturn = null) : IUsbDeviceLockAdbServerIdentityVerifier
     {
         public int Calls { get; private set; }
 
@@ -320,6 +385,7 @@ public sealed class UsbDeviceLockOwnerReleaserTests
         {
             cancellationToken.ThrowIfCancellationRequested();
             Calls++;
+            beforeReturn?.Invoke();
             return ValueTask.FromResult(verified);
         }
     }
@@ -337,6 +403,14 @@ public sealed class UsbDeviceLockOwnerReleaserTests
         public int ConnectCount { get; private set; }
 
         public int KillCount { get; private set; }
+
+        public bool HoldWaitForExit { get; set; }
+
+        public TaskCompletionSource<bool> KillStarted { get; } = new(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource<bool> AllowWaitForExit { get; } = new(
+            TaskCreationOptions.RunContinuationsAsynchronously);
 
         public IUsbLockProcessHandle OpenProcess(int processId)
         {
@@ -361,12 +435,18 @@ public sealed class UsbDeviceLockOwnerReleaserTests
 
             public string? ExecutablePath => runtime.ProcessPath;
 
-            public void Kill() => runtime.KillCount++;
+            public void Kill()
+            {
+                runtime.KillCount++;
+                runtime.KillStarted.TrySetResult(true);
+            }
 
             public Task WaitForExitAsync(CancellationToken cancellationToken)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                return Task.CompletedTask;
+                return runtime.HoldWaitForExit
+                    ? runtime.AllowWaitForExit.Task.WaitAsync(cancellationToken)
+                    : Task.CompletedTask;
             }
 
             public void Dispose()
