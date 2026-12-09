@@ -150,7 +150,12 @@ internal static partial class MacObjC
     public static bool SendIoRequest(IntPtr pipe, IntPtr data, double completionTimeout, out nuint bytesTransferred, out IntPtr error)
     {
         nuint localBytesTransferred = 0;
-        var result = SendIoRequest(pipe, SendIoRequestSelector, data, &localBytesTransferred, completionTimeout, out error);
+        byte result;
+        unsafe
+        {
+            result = SendIoRequest(pipe, SendIoRequestSelector, data, &localBytesTransferred, completionTimeout, out error);
+        }
+
         bytesTransferred = localBytesTransferred;
         return result != 0;
     }
