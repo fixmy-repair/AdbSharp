@@ -122,7 +122,8 @@ public static class UsbDeviceLockConflictHandler
             AllowProcessTermination = false,
             AdbServerHost = source.AdbServerHost,
             AdbServerPort = source.AdbServerPort,
-            AdbServerTimeout = source.AdbServerTimeout
+            AdbServerTimeout = source.AdbServerTimeout,
+            AdbServerIdentityVerifier = source.AdbServerIdentityVerifier
         };
     }
 }

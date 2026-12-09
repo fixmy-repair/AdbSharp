@@ -71,7 +71,10 @@ public sealed class WindowsUsbDeviceLockOwnerResolver : IUsbDeviceLockOwnerResol
                     owner.ExecutablePath,
                     ClassifyProcess(owner.ProcessName, owner.ExecutablePath),
                     owner.Confidence,
-                    owner.ObjectName))
+                    owner.ObjectName)
+                {
+                    ProcessStartTimeUtc = owner.ProcessStartTimeUtc
+                })
                 .ToArray();
             var status = owners.Length > 0
                 ? UsbDeviceLockOwnerResolutionStatus.Resolved

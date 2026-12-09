@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Diagnostics;
 
 namespace AdbSharp.Platform.Linux.Usb.Locking;
 
@@ -85,5 +86,19 @@ internal sealed class LinuxProcFileSystem : ILinuxProcFileSystem
     public string? ReadExecutablePath(int processId)
     {
         return ResolveLinkTarget(string.Create(CultureInfo.InvariantCulture, $"/proc/{processId}/exe"));
+    }
+
+    public DateTimeOffset? ReadProcessStartTimeUtc(int processId)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(processId);
+            return new DateTimeOffset(process.StartTime.ToUniversalTime());
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException
+            or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 }

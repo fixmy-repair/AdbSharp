@@ -7,4 +7,5 @@ internal sealed record WindowsUsbLockOwnerCandidate(
     string? ProcessName,
     string? ExecutablePath,
     string? ObjectName,
-    UsbDeviceLockOwnerConfidence Confidence);
+    UsbDeviceLockOwnerConfidence Confidence,
+    DateTimeOffset? ProcessStartTimeUtc = null);

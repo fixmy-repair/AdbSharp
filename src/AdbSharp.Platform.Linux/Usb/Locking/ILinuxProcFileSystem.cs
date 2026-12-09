@@ -15,4 +15,6 @@ internal interface ILinuxProcFileSystem
     string? ReadProcessName(int processId);
 
     string? ReadExecutablePath(int processId);
+
+    DateTimeOffset? ReadProcessStartTimeUtc(int processId);
 }
